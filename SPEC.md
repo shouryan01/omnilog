@@ -13,7 +13,7 @@
 - **Web first**, designed to iterate rapidly to an MVP.
 - **Simple, poster-forward UI** inspired by [getsequel.app](https://getsequel.app), with **Light & Dark** themes (defaulting to system preference).
 - **Public JSON API** so a personal website can display a live preview (e.g., *Currently Consuming*, *Recently Completed*) and link back to Omnilog.
-- **Future-ready architecture** so future **iOS/Android** apps and a potential **Tauri** desktop app reuse the same API (and Tauri can wrap the Vite frontend directly).
+- **Future-ready API** so potential future **iOS/Android** apps can reuse the same `/api/*` contract.
 
 ### Explicit Non-Goals (Deferred to v2+)
 - **Music tracking** (keep schema ready and show a subtle disabled `Music · Soon` pill in the UI, no music API integration in MVP).
@@ -24,43 +24,48 @@
 - **CSV imports** (Letterboxd, Goodreads, Backloggd, Trakt).
 - **Iframe embed widget** (`/embed` route — JSON API comes first).
 - **R2 cover image mirroring** (link directly to source CDN URLs in MVP).
-- **Mobile & Tauri builds** (web comes first).
+- **Mobile apps** (web comes first; no Tauri desktop app needed).
 
 ---
 
 ## 2. Architecture & Tech Stack
 
-All MVP infrastructure targets **free tiers** with **zero database sleeping**:
+All MVP infrastructure targets **free tiers** with automatic wake-on-request (cold starts are fine for an occasional-use personal tracker; no manual dashboard unpausing required):
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Frontend | **React + Vite + TypeScript + Tailwind CSS** | Fast iteration, wraps directly into Tauri later |
-| Backend / Edge | **Hono** on **Cloudflare Workers** | Serves both `/api/*` and the built Vite SPA static assets |
-| Database | **Cloudflare D1 (SQLite)** + **Drizzle ORM** | Free, zero cold-sleep, type-safe schema & migrations |
-| Owner Auth | **Single-owner password secret + signed `HttpOnly` session cookie** | Zero third-party auth setup; structured so Bearer tokens can be added later for mobile/Tauri |
-| Hosting | **Cloudflare Workers** (Wrangler) | Single deployment unit for API + SPA |
+| Framework | **Next.js (App Router) + TypeScript** | Native Vercel DX, UI + API Route Handlers in one app, built-in dynamic OG previews for `/item/[slug]` |
+| Styling & UI | **Hand-rolled Tailwind CSS v4 + Lucide icons** | Minimal dependencies, crisp Sequel-inspired control |
+| Validation & Data | **Zod + Server Components / lightweight fetch wrapper** | Type-safe contracts without heavy client-state overhead |
+| Database | **Neon Postgres (serverless)** + **Drizzle ORM** | Free tier auto-suspends after 5m and auto-wakes (~300–500ms); portable Postgres with `jsonb`, arrays, and `timestamptz` |
+| Owner Auth | **Single-owner salted password hash (`OWNER_PASSWORD_HASH`) + HMAC-signed `HttpOnly` cookie** | Zero third-party auth setup; Bearer-ready for future mobile clients |
+| Hosting | **Vercel** (Hobby / non-commercial free tier) | Zero-config deploys, git preview URLs, Marketplace Neon integration |
 
 ### Suggested Repository Layout
 ```text
 omnilog/
 ├── SPEC.md
 ├── package.json
-├── wrangler.jsonc
+├── next.config.ts
 ├── drizzle.config.ts
+├── public/
+│   └── favicon.svg
 ├── src/
-│   ├── client/              # React + Vite SPA (also reusable in Tauri later)
-│   │   ├── components/      # Poster cards, filters, theme toggle, beaver mascot slots
-│   │   ├── pages/           # Home, Library, Timeline, ItemDetail, Admin/Login
-│   │   ├── lib/             # API client, date formatting, theme helpers
-│   │   └── main.tsx
-│   ├── worker/              # Hono API on Cloudflare Workers
-│   │   ├── index.ts         # App entry, routes, CORS, static asset fallback
-│   │   ├── auth.ts          # Password check, signed cookie session middleware
-│   │   ├── db/              # Drizzle schema & D1 connection
-│   │   ├── providers/       # TMDB, IGDB (Twitch OAuth), Open Library, Google Books
-│   │   └── routes/          # /api/public/*, /api/auth/*, /api/items/*, /api/search/*
+│   ├── app/                 # Next.js App Router pages & API route handlers
+│   │   ├── layout.tsx       # Root layout, fonts, theme script, shell
+│   │   ├── globals.css      # Tailwind v4 + theme tokens + skeleton shimmer
+│   │   ├── page.tsx         # Home (/)
+│   │   ├── library/         # Library (/library)
+│   │   ├── timeline/        # Timeline (/timeline)
+│   │   ├── item/[slug]/     # Item Detail (/item/:slug) + dynamic metadata
+│   │   ├── login/           # Owner login (/login)
+│   │   └── api/             # Future Route Handlers: public/*, auth/*, items/*, search/*
+│   ├── components/          # Poster cards, filters, theme toggle, beaver mascot slots, skeletons
+│   ├── lib/                 # API client (mock adapter → fetch later), date formatting, auth/theme contexts
+│   ├── db/                  # (Backend step) Drizzle Postgres schema & Neon connection
+│   ├── providers/           # (Backend step) TMDB, IGDB (Twitch OAuth), Open Library, Google Books
 │   └── shared/              # Shared TypeScript types, Zod schemas, enums
-└── drizzle/                 # Generated SQL migrations
+└── drizzle/                 # (Backend step) Generated SQL migrations
 ```
 
 ---
@@ -73,14 +78,14 @@ Because Omnilog is strictly **personal and non-commercial**, it qualifies for th
 | --- | --- | --- | --- | --- |
 | **Movies** | **TMDB** | Manual entry | API Read Access Token / Key | Free for non-commercial use. **Must attribute TMDB and display the TMDB logo.** |
 | **Shows** | **TMDB** | Manual entry | API Read Access Token / Key | Same as Movies. |
-| **Games** | **IGDB** | Manual entry | Twitch OAuth Client Credentials (`Client-ID` + `Client-Secret`) | Free for non-commercial use. **4 req/s, max 8 concurrent.** Cache OAuth token in memory/D1 (~60-day TTL). |
+| **Games** | **IGDB** | Manual entry | Twitch OAuth Client Credentials (`Client-ID` + `Client-Secret`) | Free for non-commercial use. **4 req/s, max 8 concurrent.** Cache OAuth token in Postgres (~60-day TTL) and refresh/retry once on `401`. |
 | **Books** | **Open Library** | **Google Books** | Open Library: none (send descriptive `User-Agent` with contact email); Google Books: free API key | Open Library: ~1–3 req/s polite rate. Google Books: default free daily quota (~1,000 req/day). |
 | **Music** *(Planned Soon)* | TBD (e.g., MusicBrainz + Cover Art Archive) | Manual entry | — | Deferred from MVP. |
 
 > **Why not IMDb?** IMDb does not offer a free developer API. TMDB covers movies and TV with clean metadata and high-resolution posters/backdrops.
 
 ### Cover & Backdrop Images
-- Store direct CDN URLs from the source providers in D1 (no R2 bucket required for MVP):
+- Store direct CDN URLs from the source providers in Postgres (no R2/blob bucket required for MVP; render with `referrerPolicy="no-referrer"`):
   - **TMDB:** `w500` posters, `w1280` backdrops.
   - **IGDB:** rewrite cover/screenshot hashes to `https://images.igdb.com/igdb/image/upload/t_cover_big/{id}.jpg` (and `t_720p` for backdrops).
   - **Open Library:** `https://covers.openlibrary.org/b/id/{cover_id}-L.jpg` (fallback to Google Books thumbnail upgraded to `https://`).
@@ -102,7 +107,7 @@ Because Omnilog is strictly **personal and non-commercial**, it qualifies for th
 
 ---
 
-## 5. D1 Database Schema (SQLite / Drizzle)
+## 5. Neon Database Schema (Postgres / Drizzle)
 
 ```sql
 CREATE TABLE items (
@@ -115,7 +120,7 @@ CREATE TABLE items (
   subtitle_or_creator TEXT,                -- Director / Author / Developer / Showrunner
   release_year INTEGER,
   overview TEXT,
-  genres_json TEXT,                        -- JSON array of strings, e.g. '["RPG","Action"]'
+  genres JSONB NOT NULL DEFAULT '[]'::jsonb, -- String array, e.g. '["RPG","Action"]'
   cover_url TEXT,
   backdrop_url TEXT,
   external_source TEXT NOT NULL CHECK (
@@ -123,7 +128,7 @@ CREATE TABLE items (
   ),
   external_id TEXT,
   external_url TEXT,                       -- Canonical link to TMDB / IGDB / Open Library / etc.
-  extra_json TEXT,                         -- Provider-specific metadata (ISBN, platforms, runtime, seasons, pages)
+  extra JSONB,                             -- Provider-specific metadata (ISBN, platforms, runtime, seasons, pages)
 
   -- User tracking state
   status TEXT NOT NULL DEFAULT 'backlog' CHECK (
@@ -142,8 +147,8 @@ CREATE TABLE items (
   ),
   notes TEXT,
 
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE UNIQUE INDEX idx_items_external
@@ -151,14 +156,14 @@ CREATE UNIQUE INDEX idx_items_external
   WHERE external_id IS NOT NULL;
 
 CREATE INDEX idx_items_type_status ON items (media_type, status);
-CREATE INDEX idx_items_completed_at ON items (completed_at DESC);
+CREATE INDEX idx_items_completed_at ON items (completed_at DESC); -- exact > month > year within same year
 CREATE INDEX idx_items_updated_at ON items (updated_at DESC);
 
 -- Lightweight key/value table for cached provider tokens (e.g. IGDB Twitch OAuth token)
 CREATE TABLE kv_cache (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
-  expires_at TEXT NOT NULL
+  expires_at TIMESTAMPTZ NOT NULL
 );
 ```
 
@@ -173,7 +178,7 @@ Designed for both the Omnilog web app and your personal website preview widget.
   - Returns:
     - `now`: items with `status = 'in_progress'` (sorted by `updated_at DESC`)
     - `recent`: most recently completed items (default limit `8`, sorted by `completed_at DESC, updated_at DESC`)
-    - `counts`: `{ byType: { game, movie, show, book }, byStatus: { backlog, in_progress, completed, paused, dropped }, total }`
+    - `counts`: `{ byType: { game, movie, show, book, music }, byStatus: { backlog, in_progress, completed, paused, dropped }, total }`
     - `siteUrl`: base URL so consumers can build links cleanly
 - `GET /api/public/items`
   - Query params: `type`, `status`, `q` (title/creator search), `sort` (`updated` \| `completed` \| `rating` \| `title` \| `year`), `limit` (default `50`, max `200`), `offset` (default `0`)
@@ -186,11 +191,11 @@ Designed for both the Omnilog web app and your personal website preview widget.
 Each `PublicItem` includes a `url` field pointing directly to `<SITE_URL>/item/<slug>` so your personal site can link straight to Omnilog.
 
 ### Owner Auth API
-- `POST /api/auth/login` — verifies password against `OWNER_PASSWORD_HASH` (or constant-time secret compare), sets signed `HttpOnly; Secure; SameSite=Lax` cookie (`omnilog_session`).
+- `POST /api/auth/login` — verifies password against `OWNER_PASSWORD_HASH` (salted hash verified with Web Crypto / Node `crypto.scrypt` + constant-time compare), sets HMAC-signed `HttpOnly; SameSite=Lax` cookie (`omnilog_session`, with `Secure` enabled in production/HTTPS).
 - `POST /api/auth/logout` — clears session cookie.
 - `GET /api/auth/me` — returns `{ authenticated: boolean }`.
 
-*(Future mobile/Tauri note: auth middleware should be factored to accept either the session cookie or an `Authorization: Bearer <token>` header.)*
+*(Future mobile note: auth middleware should be factored to accept either the session cookie or an `Authorization: Bearer <token>` header.)*
 
 ### Owner-Only Write & Search API (Auth Required)
 - `GET /api/search?type=movie|show|game|book&q=<query>` — proxies TMDB / IGDB / Open Library (+ Google Books fallback) and returns normalized search candidates (no secrets exposed to the client).
@@ -237,13 +242,14 @@ Each `PublicItem` includes a `url` field pointing directly to `<SITE_URL>/item/<
 
 ## 8. Environment Variables & Secrets
 
-### Non-secret Vars (`wrangler.jsonc`)
-- `SITE_URL` — canonical public URL of Omnilog (used in public API `url` fields).
+### Non-secret Vars (Vercel Environment Variables)
+- `SITE_URL` — canonical public URL of Omnilog (used in public API `url` fields and OG metadata).
 - `ALLOWED_ORIGINS` — comma-separated CORS origins for `/api/public/*` (defaults to `*` for public read-only endpoints).
 - `OPEN_LIBRARY_CONTACT_EMAIL` — included in Open Library `User-Agent` header (`Omnilog/1.0 (<email>)`).
 
-### Secrets (`wrangler secret put ...` / local `.dev.vars`)
-- `OWNER_PASSWORD` — single-owner login passphrase (never committed).
+### Secrets (Vercel Encrypted Env Vars / local `.env.local`)
+- `DATABASE_URL` — Neon Postgres connection string (pooled for serverless runtime).
+- `OWNER_PASSWORD_HASH` — salted hash of the single-owner login passphrase (never committed).
 - `SESSION_SECRET` — random 32+ byte secret for HMAC-signing session cookies.
 - `TMDB_API_KEY` — TMDB v4 Read Access Token (or v3 key).
 - `TWITCH_CLIENT_ID` — Twitch Developer App Client ID (for IGDB).
@@ -257,24 +263,23 @@ Each `PublicItem` includes a `url` field pointing directly to `<SITE_URL>/item/<
 ## 9. Roadmap
 
 ### Phase 1 — MVP (Web)
-- [ ] Scaffold Vite + React + Tailwind + Hono + Wrangler + D1 + Drizzle project
-- [ ] Implement D1 schema, migrations, and shared Zod types
-- [ ] Implement single-owner auth middleware (cookie session)
-- [ ] Integrate TMDB, IGDB (Twitch OAuth + D1 token cache), Open Library + Google Books fallback
-- [ ] Build public CORS JSON API (`/api/public/*`)
-- [ ] Build Sequel-inspired UI (Light/Dark theme, Home, Library, Timeline, Item Detail, Quick Add, beaver mascot placeholder slots, attribution footer)
-- [ ] Deploy to Cloudflare Workers + D1 and wire personal website preview
+- [x] Scaffold Next.js (App Router) + Tailwind v4 + TypeScript + Zod frontend preview (image skeleton placeholders)
+- [ ] Configure Neon Postgres + Drizzle schema and migrations
+- [ ] Implement single-owner auth middleware (`OWNER_PASSWORD_HASH` + signed cookie session)
+- [ ] Integrate TMDB, IGDB (Twitch OAuth + Postgres token cache + 401 refresh), Open Library + Google Books fallback
+- [ ] Build public CORS JSON API (`/api/public/*`) and swap frontend mock adapter to real `fetch`
+- [ ] Add dynamic Open Graph metadata for `/item/[slug]`
+- [ ] Deploy to Vercel + Neon and wire personal website preview
 
 ### Phase 2 — Polish & Import
 - [ ] Custom beaver mascot artwork, favicon, and OG images
 - [ ] CSV importers (Letterboxd, Goodreads, Backloggd, Trakt)
 - [ ] Rewatch / replay / reread history & multi-date log entries
 - [ ] Optional drop-in iframe embed widget (`/embed`)
-- [ ] Optional R2 cover mirroring for resilience
+- [ ] Optional object storage cover mirroring for resilience
 
 ### Phase 3 — Expansion
 - [ ] **Music tracking** (albums/EPs/artists — MusicBrainz + Cover Art Archive or similar free source)
 - [ ] Optional granular progress (TV episodes, book pages/%, game hours/platform)
-- [ ] **Desktop app** (Tauri wrapping the Vite SPA + Bearer token auth)
-- [ ] **iOS & Android apps** (Expo / React Native or PWA → native consuming the same Hono API)
+- [ ] **iOS & Android apps** (Expo / React Native or PWA → native consuming the same `/api/*` contract)
 - [ ] Optional lightweight recommendations / Year in Review ("Wrapped")

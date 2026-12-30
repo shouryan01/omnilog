@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#0a0a0a" />
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15.25" stroke="#27272a" stroke-width="1.5" />
+  <!-- Log -->
+  <rect x="8" y="42" width="48" height="12" rx="6" fill="#27272a" />
+  <circle cx="50" cy="48" r="6" fill="#a1a1aa" />
+  <circle cx="50" cy="48" r="3.2" stroke="#27272a" stroke-width="1.4" />
+  <circle cx="50" cy="48" r="1" fill="#09090b" />
+  <!-- Beaver ears -->
+  <circle cx="19" cy="21" r="5" fill="#27272a" />
+  <circle cx="19" cy="21" r="2.6" fill="#71717a" />
+  <circle cx="45" cy="21" r="5" fill="#27272a" />
+  <circle cx="45" cy="21" r="2.6" fill="#71717a" />
+  <!-- Beaver head -->
+  <ellipse cx="32" cy="30" rx="16" ry="13.5" fill="#3f3f46" />
+  <!-- Cheeks -->
+  <ellipse cx="27.5" cy="34.5" rx="5.5" ry="4" fill="#d4d4d8" />
+  <ellipse cx="36.5" cy="34.5" rx="5.5" ry="4" fill="#d4d4d8" />
+  <!-- Teeth -->
+  <rect x="29.3" y="37" width="2.4" height="4.2" rx="0.6" fill="#fafafa" />
+  <rect x="32.3" y="37" width="2.4" height="4.2" rx="0.6" fill="#fafafa" />
+  <!-- Nose -->
+  <ellipse cx="32" cy="31.5" rx="4.2" ry="3" fill="#09090b" />
+  <!-- Eyes -->
+  <circle cx="24.5" cy="26.5" r="2.2" fill="#09090b" />
+  <circle cx="23.8" cy="25.8" r="0.7" fill="#fafafa" />
+  <circle cx="39.5" cy="26.5" r="2.2" fill="#09090b" />
+  <circle cx="38.8" cy="25.8" r="0.7" fill="#fafafa" />
+</svg>
